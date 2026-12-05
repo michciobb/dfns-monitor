@@ -1,0 +1,15 @@
+# sekrety — token bota Telegram
+telegram.conf
+config/.env
+
+# baza i logi zbierane na serwerze
+dfns.db
+dfns.db-journal
+dfns.db-wal
+dfns.db-shm
+*.log
+
+# python
+__pycache__/
+*.py[cod]
+.venv/

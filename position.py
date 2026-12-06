@@ -8,6 +8,7 @@ DB = Path(__file__).with_name("dfns.db")
 USAGE = """Użycie:
   python3 position.py buy  CENA ILOŚĆ [RRRR-MM-DD] [opcje]
   python3 position.py sell CENA ILOŚĆ [RRRR-MM-DD] [opcje]
+  python3 position.py confirm [RRRR-MM-DD] [--note TEKST]
   python3 position.py status
 
 Cena jest w USD (waluta notowań DFNS.L), jak w tabeli daily_candles.
@@ -16,7 +17,10 @@ Opcje (wszystkie nieobowiązkowe):
   --fee-currency XXX   waluta prowizji, domyślnie PLN
   --fx KURS            kurs USD/PLN z chwili zlecenia
   --note TEKST         dowolna notatka, np. numer zlecenia
-Bez daty zapisywana jest dzisiejsza data (UTC)."""
+Bez daty zapisywana jest dzisiejsza data (UTC).
+
+confirm zapisuje świadomą decyzję „sygnał obsłużony bez transakcji" — nie zmienia
+liczby sztuk i wycisza przypomnienie o transakcji po sygnale z tej daty."""
 
 # Kolumny dopisywane do istniejącej tabeli trades; starsza baza nie wymaga migracji ręcznej.
 EXTRA_COLUMNS = (
@@ -46,6 +50,14 @@ def ensure_schema(db):
     for name, kind in EXTRA_COLUMNS:
         if name not in existing:
             db.execute(f"ALTER TABLE trades ADD COLUMN {name} {kind}")
+
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS acks (
+               date TEXT PRIMARY KEY,
+               note TEXT,
+               recorded_at TEXT NOT NULL
+           )"""
+    )
 
 
 def holdings(db):
@@ -144,6 +156,35 @@ def record(db, side, args):
     print(f"Stan wg zapisu: {holdings(db):g} szt.")
 
 
+def confirm(db, args):
+    """Zapisuje decyzję „sygnał obsłużony bez transakcji" dla danej daty."""
+    positional, options = split_options(args)
+    if len(positional) > 1:
+        raise SystemExit(USAGE)
+
+    if positional:
+        try:
+            datetime.strptime(positional[0], "%Y-%m-%d")
+        except ValueError:
+            raise SystemExit("Data musi mieć format RRRR-MM-DD.")
+        date = positional[0]
+    else:
+        date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    note = options.get("note")
+    recorded_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    db.execute(
+        """INSERT OR REPLACE INTO acks (date, note, recorded_at)
+           VALUES (?, ?, ?)""",
+        (date, note, recorded_at),
+    )
+    db.commit()
+    print(f"Potwierdzono bez transakcji: {date}")
+    if note:
+        print(f"  notatka: {note}")
+    print(f"Stan wg zapisu bez zmian: {holdings(db):g} szt.")
+
+
 def status(db):
     held = holdings(db)
     state = "LONG" if held > 0 else "CASH"
@@ -156,6 +197,13 @@ def status(db):
         print(f"Strategia ({last[0]}): {last[1]}")
         if last[1] != state:
             print("Uwaga: pozycja wg zapisu różni się od stanu strategii.")
+
+    ack = db.execute(
+        "SELECT date, note FROM acks ORDER BY date DESC LIMIT 1"
+    ).fetchone()
+    if ack:
+        print(f"Potwierdzenie bez transakcji: {ack[0]}", end="")
+        print(f" ({ack[1]})" if ack[1] else "")
 
     trades = db.execute(
         """SELECT trade_date, side, qty, price, fee, fee_currency, fx_rate, note
@@ -187,6 +235,8 @@ def main():
             record(db, "BUY", sys.argv[2:])
         elif command == "sell":
             record(db, "SELL", sys.argv[2:])
+        elif command == "confirm":
+            confirm(db, sys.argv[2:])
         elif command == "status":
             status(db)
         else:

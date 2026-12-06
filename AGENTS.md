@@ -43,8 +43,8 @@ a `reminder.py` czyta sygnały zapisane przez `signals.py`.
 |---|---|
 | `collect.py` | Pobiera `DFNS.L` z Yahoo (`interval=1d`, `range=5y`), waliduje walutę USD i giełdę LSE, zapisuje `INSERT OR REPLACE` do `daily_candles`. Świecę z trwającej sesji pomija do 17:00 UTC (`SESSION_DONE_UTC_HOUR`). |
 | `signals.py` | Wymaga co najmniej 200 sesji. Liczy SMA 200 z ostatnich 200 zamknięć, `LONG` gdy close > SMA, inaczej `CASH`. Zapisuje `INSERT OR IGNORE` do `signals`. Odrzuca dane starsze niż 5 dni kalendarzowych. Wysyła tylko zmiany stanu; powtórzony stan oznacza jako obsłużony bez wiadomości. |
-| `position.py` | `buy CENA ILOŚĆ [DATA]`, `sell CENA ILOŚĆ [DATA]`, `status`. Zapisuje transakcje w `trades`, pilnuje, żeby sprzedaż nie przekroczyła zapisanego stanu. Opcje `--fee`, `--fee-currency`, `--fx`, `--note` dopisują prowizję, kurs i notatkę. `status` porównuje pozycję ze stanem strategii. |
-| `reminder.py` | Szuka ostatniej zmiany sygnału i przypomina o braku transakcji, gdy minęły 2–4 sesje (`FIRST_REMINDER_AFTER`, `LAST_REMINDER_AFTER`). Dodatkowo alarmuje o rozjeździe, gdy zapisana pozycja nie zgadza się ze stanem strategii — nie częściej niż co `DIVERGENCE_REMINDER_EVERY` sesji, z datą ostatniego alertu w tabeli `alerts`. |
+| `position.py` | `buy CENA ILOŚĆ [DATA]`, `sell CENA ILOŚĆ [DATA]`, `confirm [DATA]`, `status`. Zapisuje transakcje w `trades`, pilnuje, żeby sprzedaż nie przekroczyła zapisanego stanu. Opcje `--fee`, `--fee-currency`, `--fx`, `--note` dopisują prowizję, kurs i notatkę. `confirm` zapisuje w `acks` świadomą decyzję „sygnał obsłużony bez transakcji" i nie zmienia liczby sztuk. `status` porównuje pozycję ze stanem strategii i pokazuje ostatnie potwierdzenie. |
+| `reminder.py` | Szuka ostatniej zmiany sygnału i przypomina o braku transakcji, gdy minęły 2–4 sesje (`FIRST_REMINDER_AFTER`, `LAST_REMINDER_AFTER`); potwierdzenie w `acks` z datą sygnału lub późniejszą wycisza przypomnienie. Dodatkowo alarmuje o rozjeździe, gdy zapisana pozycja nie zgadza się ze stanem strategii — nie częściej niż co `DIVERGENCE_REMINDER_EVERY` sesji, z datą ostatniego alertu w tabeli `alerts`. |
 | `notify.py` | Wysyła tekst na Telegram przez Bot API. Czyta `token` i `chat_id` z `telegram.conf`. |
 | `show.py` | Wypisuje ostatnie 15 świec z kolumną zmiany procentowej. |
 | `backtest.py` | Symulacja SMA 200 od początku danych: zwrot strategii, kup i trzymaj, maks. obsunięcie, liczba zmian pozycji. Bez prowizji i podatku. |
@@ -61,6 +61,7 @@ wyjątkiem na przewidywalne błędy — wypisują komunikat i zwracają `1`.
     trades         id (PK), trade_date, side, price, qty, recorded_at,
                    fee, fee_currency, fx_rate, note
     alerts         name (PK), last_sent_date, last_sent_at
+    acks           date (PK), note, recorded_at
 
 `price` w `trades` jest w USD, tak jak `close` w `daily_candles`. Prowizja leży
 w `fee` razem z walutą w `fee_currency` (domyślnie PLN), a `fx_rate` to kurs
@@ -68,9 +69,10 @@ USD/PLN z chwili zlecenia — dzięki temu kwoty z wyciągu brokera da się odtw
 
 `signals.py` sam dokłada brakujące kolumny `notified` i `notified_at` przez
 `ALTER TABLE`, więc starsza baza nie wymaga migracji ręcznej. Tak samo
-`position.py` dokłada `fee`, `fee_currency`, `fx_rate` i `note` do `trades`,
-a `reminder.py` tworzy tabelę `alerts` (`CREATE TABLE IF NOT EXISTS`), w której
-trzyma datę ostatniego alertu o rozjeździe, żeby nie powtarzać go co sesję.
+`position.py` dokłada `fee`, `fee_currency`, `fx_rate` i `note` do `trades`
+oraz tworzy tabelę `acks`, a `reminder.py` tworzy tabelę `alerts`
+(`CREATE TABLE IF NOT EXISTS`), w której trzyma datę ostatniego alertu
+o rozjeździe, żeby nie powtarzać go co sesję.
 
 ## Sekrety
 

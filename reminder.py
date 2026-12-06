@@ -83,6 +83,15 @@ def pending_reminder(db):
         print("Transakcja po sygnale jest zapisana.")
         return False
 
+    ack = db.execute(
+        "SELECT date FROM acks WHERE date >= ? ORDER BY date LIMIT 1",
+        (change_date,),
+    ).fetchone()
+
+    if ack:
+        print(f"Sygnał potwierdzony bez transakcji ({ack[0]}).")
+        return False
+
     action = "kupno" if side == "BUY" else "sprzedaż"
     command = "buy" if side == "BUY" else "sell"
     text = (
@@ -90,7 +99,8 @@ def pending_reminder(db):
         f"Stan strategii: {state}, oczekiwane: {action}.\n"
         f"Od sygnału minęło sesji: {sessions}.\n"
         f"Po wykonaniu zapisz na serwerze: python3 position.py {command} CENA ILOŚĆ\n"
-        "Jeśli świadomie nie wykonujesz sygnału, zignoruj wiadomość. "
+        f"Jeśli świadomie nie wykonujesz sygnału (np. trzymasz pozycję), zapisz: "
+        f"python3 position.py confirm {change_date}\n"
         f"Przypomnienia kończą się po {LAST_REMINDER_AFTER} sesjach."
     )
 

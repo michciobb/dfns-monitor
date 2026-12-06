@@ -7,6 +7,7 @@ dfns.db
 dfns.db-journal
 dfns.db-wal
 dfns.db-shm
+dfns.db.bak*
 *.log
 
 # python
